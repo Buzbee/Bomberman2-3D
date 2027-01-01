@@ -41,6 +41,12 @@ namespace bm64u2 {
 
 // RT64 render context
 #include "render_context.hpp"
+#ifdef BM64_RECOMP_UI
+#include "librecomp/mods.hpp"
+#include "recompui/renderer.h"
+#include "gliden64_packs.hpp"
+#include "stereo.hpp"
+#endif
 
 extern "C" bool bm64u2_tlb_init(uint8_t* rdram);
 
@@ -99,6 +105,10 @@ static void stub_update_gfx(void* gfx_data) {
     // Opens every SDL GameController, feeds the settings UI, and scans for
     // binding edits. Must run every frame, not only on the launcher.
     recompinput::handle_events();
+    // Ctrl or Alt with the arrows: the stereoscopic 3D sliders.
+    bm64::stereo::poll_hotkeys();
+    // The prompts and progress of a GLideN64 texture pack being converted.
+    bm64::texture_packs::update_unpacking();
 #endif
 }
 
@@ -188,6 +198,20 @@ void on_launcher_init(recompui::LauncherMenu* menu) {
 
     menu->remove_default_title();
     bm64::launcher::animation_setup(menu);
+    // Asks about the GLideN64 packs not converted yet, over the launcher.
+    bm64::texture_packs::unpack_gliden64_packs();
+}
+
+void enable_texture_pack(recomp::mods::ModContext& context, const recomp::mods::ModHandle& mod) {
+    recompui::renderer::enable_texture_pack(context, mod);
+}
+
+void disable_texture_pack(recomp::mods::ModContext&, const recomp::mods::ModHandle& mod) {
+    recompui::renderer::disable_texture_pack(mod);
+}
+
+void reorder_texture_pack(recomp::mods::ModContext&) {
+    recompui::renderer::trigger_texture_pack_update();
 }
 
 void on_launcher_update(recompui::LauncherMenu* menu) {
@@ -226,6 +250,18 @@ int main(int argc, char* argv[]) {
 
     recompui::register_launcher_init_callback(on_launcher_init);
     recompui::register_launcher_update_callback(on_launcher_update);
+
+    // Texture packs: an .rtz holding an rt64.json.
+    recomp::mods::ModContentType texture_pack_content_type{
+        .content_filename = "rt64.json",
+        .allow_runtime_toggle = true,
+        .on_enabled = enable_texture_pack,
+        .on_disabled = disable_texture_pack,
+        .on_reordered = reorder_texture_pack,
+    };
+    auto texture_pack_content_type_id = recomp::mods::register_mod_content_type(texture_pack_content_type);
+    recomp::mods::register_mod_container_type("rtz", std::vector{ texture_pack_content_type_id }, false);
+    bm64::texture_packs::register_file_extensions();
 #endif
 
     recomp::Configuration cfg{

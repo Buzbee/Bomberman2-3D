@@ -1,7 +1,12 @@
 # Builds BM64U2Recompiled on every platform the other N64: Recompiled ports ship
 # and uploads the packages. The recompiled game code is checked in as
 # RecompiledFuncs/, so CI needs no ROM; players still pick their own ROM in the
-# launcher. A v* tag also publishes the packages as that tag's release.
+# launcher.
+#
+# A push to main builds every platform and replaces the one GitHub release,
+# "Rolling Release" (tag rolling). Pull requests build every platform as
+# workflow artifacts. Started by hand on any branch it builds the files as
+# workflow artifacts only: Windows alone unless windows_only is unticked.
 #
 # AppImages and tar.gz files are uploaded as the files themselves (archive:
 # false). Do not wrap them in a zip.
@@ -10,19 +15,25 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
+  workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Build only the Windows zip; untick for every platform
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+  VERSION: dev-${{ github.run_number }}
 
 jobs:
   linux:
     name: Linux ${{ matrix.label }}
+    if: github.event_name != 'workflow_dispatch' || !inputs.windows_only
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -70,11 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2022
-            name: Windows
-          - os: macos-14
-            name: macOS
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.windows_only && '[{"os":"windows-2022","name":"Windows"}]' || '[{"os":"windows-2022","name":"Windows"},{"os":"macos-26","name":"macOS"}]') }}
 
     steps:
       - name: Checkout
@@ -153,6 +160,8 @@ jobs:
           cp -r build/assets recompcontrollerdb.txt COPYING README.md "$stage/"
           if [ "${{ runner.os }}" = Windows ]; then
             cp build/$APP.exe "$stage/"
+            # Leia SR output (built from lib/SR-lib).
+            cp build/bm64u2_leia_sr.dll "$stage/"
             cp lib/rt64/src/contrib/dxc/bin/x64/dxcompiler.dll lib/rt64/src/contrib/dxc/bin/x64/dxil.dll "$stage/"
             cp lib/rt64/src/contrib/mupen64plus-win32-deps/SDL2-2.26.3/lib/x64/SDL2.dll "$stage/"
             (cd stage && 7z a -tzip "../out/$APP-$VERSION-Windows-X64.zip" "$APP" > /dev/null)
@@ -169,7 +178,7 @@ jobs:
 
   release:
     name: Release
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push'
     needs: [linux, desktop]
     runs-on: ubuntu-24.04
     permissions:
@@ -189,6 +198,7 @@ jobs:
         run: |
           cd out
           sha256sum * > "SHA256SUMS-$VERSION.txt"
-          gh release view "$VERSION" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
-            || gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --generate-notes
-          gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber *
+          # One release, replaced whole, so no older build's files stay on it.
+          gh release delete rolling -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create rolling -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Rolling Release" --notes "Built from $GITHUB_SHA ($VERSION)." *
