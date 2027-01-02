@@ -1,6 +1,7 @@
 #include <memory>
 #include <cstring>
 #include <algorithm>
+#include <cmath>
 
 #define HLSL_CPU
 #include "hle/rt64_application.h"
@@ -16,6 +17,8 @@
 #ifdef BM64_RECOMP_UI
 #include "recompui/recompui.h"
 #include "recompui_host.hpp"
+#include "recompui/renderer.h"
+#include "stereo.hpp"
 #endif
 
 static uint8_t DMEM[0x1000];
@@ -142,6 +145,12 @@ static void set_application_user_config(RT64::Application* application, const ul
     g_requested_aspect = to_rt64(config.ar_option);
     application->userConfig.aspectRatio = effective_aspect();
     application->userConfig.antialiasing = to_rt64(config.msaa_option);
+#ifdef BM64_RECOMP_UI
+    // MSAA is incompatible with stereoscopic 3D: the right eye would never be drawn.
+    if (recompui::renderer::stereo_is_active()) {
+        application->userConfig.antialiasing = RT64::UserConfiguration::Antialiasing::None;
+    }
+#endif
     application->userConfig.refreshRate = to_rt64(config.rr_option);
     application->userConfig.refreshRateTarget = config.rr_manual_value;
     application->userConfig.internalColorFormat = to_rt64(config.hpfb_option);
@@ -299,9 +308,17 @@ bm64::renderer::RT64Context::~RT64Context() = default;
 void bm64::renderer::RT64Context::send_dl(const OSTask* task) {
     // Correct the projection once per task so resizes and the Widescreen
     // toggle apply without reloading the scene (src/game/widescreen.cpp).
-    bm64::widescreen::set_window_size(
-        app->sharedQueueResources->swapChainWidth,
-        app->sharedQueueResources->swapChainHeight);
+    // With stereoscopic 3D on, the shape one eye is drawn at takes the window's place.
+    unsigned window_width = app->sharedQueueResources->swapChainWidth;
+    const unsigned window_height = app->sharedQueueResources->swapChainHeight;
+#ifdef BM64_RECOMP_UI
+    recompui::renderer::apply_pending_changes(app.get());
+    if ((window_width != 0) && (window_height != 0)) {
+        window_width = static_cast<unsigned>(std::lround(bm64::stereo::eye_aspect_ratio(
+            static_cast<int>(window_width), static_cast<int>(window_height)) * window_height));
+    }
+#endif
+    bm64::widescreen::set_window_size(window_width, window_height);
     bm64::widescreen::apply_projection(app->core.RDRAM);
     // The Widescreen toggle changes the aspect ratio RT64 should use.
     if (app->userConfig.aspectRatio != effective_aspect()) {
@@ -321,6 +338,10 @@ void bm64::renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
     // While no game is running the runtime still ticks the VI and asks for a
     // frame. Fill the dummy framebuffer so RT64 has something to present and
     // its draw hook can render the launcher/settings UI.
+#ifdef BM64_RECOMP_UI
+    // The launcher runs on these frames alone, so the saved stereo settings apply here too.
+    recompui::renderer::apply_pending_changes(app.get());
+#endif
     app->state->listProcessBegin();
     app->state->rdp->setColorImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 320, fb_address);
     // G_AD_DISABLE | G_CD_MAGICSQ | G_CK_NONE | G_TC_FILT | G_TF_BILERP |

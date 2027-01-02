@@ -50,6 +50,8 @@ apt-get install -y -qq cmake ninja-build make g++ clang-15 lld-15 llvm-15 libstd
 # The patch ELF is built with plain clang and ld.lld (patches/Makefile).
 ln -sf /usr/bin/clang-15 /usr/local/bin/clang
 ln -sf /usr/bin/ld.lld-15 /usr/local/bin/ld.lld
+# CMake applies runtime-patches/ with git, in a tree the host's user owns.
+git config --global --add safe.directory '*'
 
 # SDL2 from source, as the other N64: Recompiled ports do (the distro's 2.0.20
 # is too old to ship). Its backends need their headers present.

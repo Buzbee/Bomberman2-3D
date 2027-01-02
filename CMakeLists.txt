@@ -29,6 +29,9 @@ else()
 endif()
 add_compile_definitions(HLSL_CPU)
 
+# This repo's changes to the submodules (runtime-patches/README.md), applied before anything reads them.
+include(${CMAKE_CURRENT_SOURCE_DIR}/runtime-patches/apply.cmake)
+
 add_subdirectory(lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
 # --- N64ModernRuntime (librecomp + ultramodern + N64Recomp) ---
@@ -213,6 +216,10 @@ if(BM64_RECOMP_UI_AVAILABLE)
     target_sources(BM64U2Recompiled PRIVATE
         src/main/recompui_host.cpp
         src/main/theme.cpp
+        src/game/stereo.cpp
+        src/game/gliden64_packs.cpp
+        src/game/save_states.cpp
+        src/game/notices.cpp
         src/main/launcher_animation.cpp
     )
 endif()
@@ -384,6 +391,28 @@ if (BM64_RECOMP_UI_AVAILABLE)
         ${BM64_RECOMP_UI_DIR}/recompinput/include
     )
     target_link_libraries(BM64U2Recompiled PRIVATE recompui recompinput)
+    # miniz and JSON, for the texture pack conversion.
+    target_include_directories(BM64U2Recompiled PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/N64ModernRuntime/thirdparty
+        ${CMAKE_CURRENT_SOURCE_DIR}/N64ModernRuntime/thirdparty/miniz
+        ${CMAKE_CURRENT_SOURCE_DIR}/N64ModernRuntime/N64Recomp/include
+    )
+
+    # Leia SR (Simulated Reality) glasses-free output, Windows only. RT64 loads bm64u2_leia_sr.dll from next to the
+    # executable; it is built against lib/SR-lib and delay-loads the SR DLLs, so it loads without the SR Platform.
+    # Without lib/SR-lib no DLL is built and the Leia SR mode presents plain side by side.
+    if (WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/SR-lib/CMakeLists.txt")
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/lib/SR-lib ${CMAKE_BINARY_DIR}/SR-lib)
+    endif()
+    if (SRLIB_FOUND)
+        add_library(bm64u2_leia_sr SHARED src/leia/bm64u2_leia_sr.cpp)
+        target_include_directories(bm64u2_leia_sr PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/rt64/src)
+        target_link_libraries(bm64u2_leia_sr PRIVATE SRLib::SR d3d12)
+        target_compile_definitions(bm64u2_leia_sr PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        srlib_apply_delayload(bm64u2_leia_sr)
+        add_dependencies(BM64U2Recompiled bm64u2_leia_sr)
+        set_target_properties(bm64u2_leia_sr PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    endif()
 
     # The frontend resolves assets relative to the working directory, so copy
     # assets/ next to the executable.

@@ -8,7 +8,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <span>
 #include <unordered_map>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -18,6 +21,8 @@
 
 #include "recomp.h"
 #include "bm64_memory.hpp"
+#include "save_state_host.hpp"
+#include "ultramodern/save_states.hpp"
 
 // Host scheduler for the game's process system. The game's scheduler
 // (func_800077B4) steps processes with setjmp/longjmp, which a recompiled
@@ -63,6 +68,8 @@ struct bm64_proc {
     bool done = false;
     recomp_context* gctx = nullptr;
     uint32_t entry = 0;
+    // Where the coroutine waits (save states).
+    uint64_t signature = 0;
 };
 
 static std::unordered_map<recomp_context*, bm64_proc*> g_procs;
@@ -100,6 +107,7 @@ extern "C" void bm64u2_proc_yield(gpr val) {
             g_sched_gctx->r2 = val;
             g_sched_gctx->r17 = val;
         }
+        g_running->signature = ultramodern::save_states::stack_signature();
         switch_to_scheduler(g_running);
     }
 }
@@ -329,4 +337,83 @@ extern "C" bool bm64u2_proc_dispatch(uint8_t* rdram, uint32_t entry,
 #endif
     g_running = nullptr;
     return true;
+}
+
+// --- Save states ---
+//
+// A coroutine's native stack is never saved or put back. A state only loads while the same processes have
+// coroutines, each waiting where it did, and then only their registers have to change (the process list itself is
+// in the game's memory).
+
+namespace {
+    struct ProcessRegisters {
+        uint64_t gpr[32];
+        uint64_t fpr[32];
+        uint64_t hi, lo;
+        uint32_t status_reg;
+        uint32_t mips3_float_mode;
+    };
+
+    template <typename T> void append(std::vector<uint8_t>& out, const T& value) {
+        const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&value);
+        out.insert(out.end(), bytes, bytes + sizeof(T));
+    }
+
+    // The processes with a coroutine, in the order of their records' addresses.
+    std::map<uint32_t, recomp_context*> processes_in_order() {
+        return { s_proc_gctx.begin(), s_proc_gctx.end() };
+    }
+}
+
+bool bm64u2::save_state_processes(std::vector<uint8_t>& key, std::vector<uint8_t>& registers) {
+    if (g_running != nullptr) {
+        return false;
+    }
+    const auto processes = processes_in_order();
+    append(key, (uint32_t)processes.size());
+    for (const auto& [record, ctx] : processes) {
+        const auto it = g_procs.find(ctx);
+        const bm64_proc* proc = it != g_procs.end() ? it->second : nullptr;
+        append(key, record);
+        append(key, proc != nullptr ? proc->entry : 0u);
+        append(key, proc != nullptr ? proc->signature : uint64_t{0});
+        append(key, (uint32_t)(proc != nullptr && proc->done ? 1 : 0));
+
+        ProcessRegisters r{};
+        const gpr* g = &ctx->r0;
+        const fpr* f = &ctx->f0;
+        for (int i = 0; i < 32; i++) {
+            r.gpr[i] = g[i];
+            r.fpr[i] = f[i].u64;
+        }
+        r.hi = ctx->hi;
+        r.lo = ctx->lo;
+        r.status_reg = ctx->status_reg;
+        r.mips3_float_mode = ctx->mips3_float_mode;
+        append(registers, r);
+    }
+    return true;
+}
+
+void bm64u2::load_state_processes(std::span<const uint8_t> registers) {
+    size_t at = 0;
+    for (const auto& [record, ctx] : processes_in_order()) {
+        ProcessRegisters r;
+        if (at + sizeof(r) > registers.size()) {
+            return;
+        }
+        std::memcpy(&r, registers.data() + at, sizeof(r));
+        at += sizeof(r);
+        gpr* g = &ctx->r0;
+        fpr* f = &ctx->f0;
+        for (int i = 0; i < 32; i++) {
+            g[i] = r.gpr[i];
+            f[i].u64 = r.fpr[i];
+        }
+        ctx->hi = r.hi;
+        ctx->lo = r.lo;
+        ctx->status_reg = r.status_reg;
+        ctx->mips3_float_mode = (uint8_t)r.mips3_float_mode;
+        ctx->f_odd = ctx->mips3_float_mode ? &ctx->f1.u32l : &ctx->f0.u32h;
+    }
 }

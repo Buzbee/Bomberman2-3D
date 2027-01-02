@@ -1,5 +1,6 @@
 #include "recomp.h"
 #include "bm64_memory.hpp"
+#include "save_state_host.hpp"
 #include "librecomp/addresses.hpp"
 
 #include <cstdint>
@@ -339,4 +340,10 @@ extern "C" uint8_t* bm64u2_guest_ptr(uint8_t* rdram, uint32_t address) {
     }
 #endif
     return rdram + static_cast<uint32_t>(address + 0x80000000u);
+}
+
+// For save states: a state only loads with the TLB as it was when the state was taken.
+void bm64u2::save_state_tlb(std::vector<uint8_t>& key) {
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(g_tlb);
+    key.insert(key.end(), bytes, bytes + sizeof(g_tlb));
 }

@@ -15,6 +15,7 @@
 
 #include "recomp.h"
 #include "bm64_memory.hpp"
+#include "save_state_host.hpp"
 #include "librecomp/overlays.hpp"
 
 #include "generated_overlays.inl"
@@ -166,6 +167,14 @@ bool bm64u2::is_module_window_base(uint32_t vram) {
         }
     }
     return false;
+}
+
+void bm64u2::save_state_modules(std::vector<uint8_t>& key) {
+    for (const WindowState& state : windows) {
+        const uint32_t values[2] = { state.base, state.module != nullptr ? state.module->rom : 0u };
+        const uint8_t* bytes = reinterpret_cast<const uint8_t*>(values);
+        key.insert(key.end(), bytes, bytes + sizeof(values));
+    }
 }
 
 void bm64u2::register_overlay_switch() {
