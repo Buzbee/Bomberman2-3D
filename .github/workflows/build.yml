@@ -4,7 +4,7 @@
 # launcher.
 #
 # A push to main builds every platform and replaces the one GitHub release,
-# "Rolling Release" (tag rolling). Pull requests build Windows and Linux as
+# "Rolling Release" (tag rolling), without the Mac file if macOS didn't build. Pull requests build Windows and Linux as
 # workflow artifacts (a macOS runner can be a long wait). Started by hand on any branch it builds the files as
 # workflow artifacts only: Windows alone unless windows_only is unticked.
 #
@@ -178,7 +178,9 @@ jobs:
 
   release:
     name: Release
-    if: github.event_name == 'push'
+    # A macOS runner can fail to show up, which must not hold the release back: it goes out with the Mac file when
+    # there is one. Linux and Windows have to have built (the Windows zip is checked below).
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.linux.result == 'success' }}
     needs: [linux, desktop]
     runs-on: ubuntu-24.04
     permissions:
@@ -197,6 +199,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd out
+          ls ./*Windows*.zip > /dev/null
           sha256sum * > "SHA256SUMS-$VERSION.txt"
           # One release, replaced whole, so no older build's files stay on it.
           gh release delete rolling -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
