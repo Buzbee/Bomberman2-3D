@@ -2386,7 +2386,7 @@ index 5bc3a2a..1cdabd8 100644
          ~ProjectionProcessor();
          void setup(RenderWorker *worker);
 diff --git a/src/render/rt64_shader_library.cpp b/src/render/rt64_shader_library.cpp
-index d1c5273..5f12cdc 100644
+index d1c5273..1674a88 100644
 --- a/src/render/rt64_shader_library.cpp
 +++ b/src/render/rt64_shader_library.cpp
 @@ -52,6 +52,7 @@
@@ -2433,7 +2433,7 @@ index d1c5273..5f12cdc 100644
 +        // Row-Interlaced output for stereo-capable displays. Uses linear sampling
 +        // since the eye textures are resolved color targets.
 +        {
-+            std::unique_ptr<RenderShader> stereoShader = device->createShader(CREATE_SHADER_INPUTS(StereoComposePS, "PSMain", shaderFormat));
++            std::unique_ptr<RenderShader> stereoShader = device->createShader(CREATE_SHADER_INPUTS(StereoComposePSBlobDXIL, StereoComposePSBlobSPIRV, StereoComposePSBlobMSL, "PSMain", shaderFormat));
 +
 +            StereoComposeDescriptorSet stereoDescriptorSet(samplerLibrary.linear.borderBorder.get());
 +            layoutBuilder.begin();
