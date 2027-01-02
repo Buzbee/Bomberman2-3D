@@ -4,8 +4,8 @@
 # launcher.
 #
 # A push to main builds every platform and replaces the one GitHub release,
-# "Rolling Release" (tag rolling). Pull requests build every platform as
-# workflow artifacts. Started by hand on any branch it builds the files as
+# "Rolling Release" (tag rolling). Pull requests build Windows and Linux as
+# workflow artifacts (a macOS runner can be a long wait). Started by hand on any branch it builds the files as
 # workflow artifacts only: Windows alone unless windows_only is unticked.
 #
 # AppImages and tar.gz files are uploaded as the files themselves (archive:
@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.windows_only && '[{"os":"windows-2022","name":"Windows"}]' || '[{"os":"windows-2022","name":"Windows"},{"os":"macos-26","name":"macOS"}]') }}
+        include: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.windows_only)) && '[{"os":"windows-2022","name":"Windows"}]' || '[{"os":"windows-2022","name":"Windows"},{"os":"macos-26","name":"macOS"}]') }}
 
     steps:
       - name: Checkout
