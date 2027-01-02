@@ -218,6 +218,8 @@ if(BM64_RECOMP_UI_AVAILABLE)
         src/main/theme.cpp
         src/game/stereo.cpp
         src/game/gliden64_packs.cpp
+        src/game/save_states.cpp
+        src/game/notices.cpp
         src/main/launcher_animation.cpp
     )
 endif()

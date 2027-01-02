@@ -45,6 +45,7 @@ namespace bm64u2 {
 #include "librecomp/mods.hpp"
 #include "recompui/renderer.h"
 #include "gliden64_packs.hpp"
+#include "save_states.hpp"
 #include "stereo.hpp"
 #endif
 
@@ -109,6 +110,8 @@ static void stub_update_gfx(void* gfx_data) {
     bm64::stereo::poll_hotkeys();
     // The prompts and progress of a GLideN64 texture pack being converted.
     bm64::texture_packs::update_unpacking();
+    // F5 and F7: save states.
+    bm64::save_states::update();
 #endif
 }
 
@@ -262,6 +265,7 @@ int main(int argc, char* argv[]) {
     auto texture_pack_content_type_id = recomp::mods::register_mod_content_type(texture_pack_content_type);
     recomp::mods::register_mod_container_type("rtz", std::vector{ texture_pack_content_type_id }, false);
     bm64::texture_packs::register_file_extensions();
+    bm64::save_states::init();
 #endif
 
     recomp::Configuration cfg{

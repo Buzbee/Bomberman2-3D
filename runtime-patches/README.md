@@ -10,5 +10,5 @@ This repo's changes to the submodules, applied by `apply.cmake` when `CMakeLists
   eyes, the launcher lets go of the mouse hover for the controller, the Mods menu accepts `.htc` and `.hts` files, and
   `recompui::renderer::apply_pending_changes` does both for this game's own render context.
 
-Save states are not ported: this game runs its processes on host coroutines and swaps code modules in TLB windows,
-neither of which a runtime snapshot holds.
+- `N64ModernRuntime-save-states.patch`: the runtime's save states, as in Rayman 2: Recompiled, with
+  `stack_signature` for this game's process coroutines (`src/game/save_states.cpp`).
