@@ -3541,17 +3541,13 @@ index 2e60745..93f954f 100644
          return init;
      }
 diff --git a/src/rhi/rt64_render_hooks.h b/src/rhi/rt64_render_hooks.h
-index be01701..73a81c0 100644
+index be01701..2bd417a 100644
 --- a/src/rhi/rt64_render_hooks.h
 +++ b/src/rhi/rt64_render_hooks.h
-@@ -16,4 +16,21 @@ namespace RT64 {
+@@ -16,4 +16,17 @@ namespace RT64 {
      RenderHookDeinit *GetRenderHookDeinit();
  
      void SetRenderHooks(RenderHookInit *init, RenderHookDraw *draw, RenderHookDeinit *deinit);
-+
-+    RenderHookReplaceDevice *GetRenderHookReplaceDevice();
-+
-+    void SetRenderHookReplaceDevice(RenderHookReplaceDevice *replaceDevice);
 +
 +    // How the last present laid the draw hook's UI out on the screen, so the UI can map the
 +    // mouse to what is shown. The stereo modes that give each eye half of the screen show the
