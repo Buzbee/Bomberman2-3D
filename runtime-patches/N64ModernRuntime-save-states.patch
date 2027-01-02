@@ -131,7 +131,7 @@ index 8c8e5d1..274c56a 100644
      // Search for the first section that's included in the loaded rom range
      // Sections were sorted by `init_overlays` so we can use the bounds functions
 diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
-index 850689d..9313bc1 100644
+index 850689d..d589606 100644
 --- a/librecomp/src/recomp.cpp
 +++ b/librecomp/src/recomp.cpp
 @@ -21,6 +21,7 @@
@@ -152,6 +152,15 @@ index 850689d..9313bc1 100644
      recomp_func_t* func = get_function(addr);
      func(rdram, &ctx);
  }
+@@ -993,6 +997,8 @@ void recomp::start(const recomp::Configuration& cfg) {
+ 
+     game_thread.join();
+     ultramodern::join_event_threads();
++    // Before the game's memory is freed: the timer thread reads the running timers from it.
++    ultramodern::join_timer_thread();
+     ultramodern::join_thread_cleaner_thread();
+     ultramodern::join_saving_thread();
+     
 diff --git a/librecomp/src/save_states.cpp b/librecomp/src/save_states.cpp
 new file mode 100644
 index 0000000..a2acdb0
@@ -1045,7 +1054,7 @@ index 46aea61..f02b2fe 100644
  void set_audio_callbacks(const audio_callbacks_t& callbacks);
  
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 17d7a47..6bc9c29 100644
+index 17d7a47..7cb618c 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
 @@ -17,6 +17,8 @@
@@ -1244,17 +1253,17 @@ index 17d7a47..6bc9c29 100644
                  // TODO hook the parsed event up to the actual parsing point when a callback is added to RT64.
                  ultramodern::extensions::on_displaylist_parsed(displaylist);
                  ultramodern::extensions::on_displaylist_completed(displaylist);
-@@ -401,6 +526,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -400,6 +525,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+             else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
-         }
 +            else if (std::holds_alternative<PresentAgainAction>(action)) {
 +                renderer_context->present_again();
 +                present_again_queued = false;
 +            }
+         }
      }
  
-     graphics_shutdown_ready.wait();
 @@ -565,6 +694,40 @@ extern "C" PTR(void) osViGetCurrentFramebuffer() {
  void ultramodern::submit_rsp_task(RDRAM_ARG PTR(OSTask) task_) {
      OSTask* task = TO_PTR(OSTask, task_);
