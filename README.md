@@ -61,7 +61,7 @@ Loading and saving are faster than on the original hardware, and the game runs n
 Off by default, on the Graphics tab: side by side (full or half), top and bottom, line interleaved, anaglyph, and Leia SR glasses-free output on Windows. Depth and convergence are sliders, also on Ctrl or Alt with the arrows.
 
 #### Save States
-F5 saves and F7 loads. A state loads only in the area it was saved in, with the same things going on; elsewhere a message says it could not be loaded.
+F5 saves and F7 loads; on a controller, both triggers save and both bumpers load. A state loads only in the area it was saved in, with the same things going on; elsewhere a message says it could not be loaded.
 
 #### Texture Packs
 `.rtz` texture packs install from the Mods menu, as do GLideN64 `.htc` and `.hts` packs, which are converted after a prompt.

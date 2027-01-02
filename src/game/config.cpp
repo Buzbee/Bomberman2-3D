@@ -9,6 +9,7 @@
 #include "bm64_input.hpp"
 #include "bm64_widescreen.hpp"
 #include "stereo.hpp"
+#include "save_states.hpp"
 #include "recompinput/recompinput.h"
 #include "recompui/config.h"
 #include "ultramodern/config.hpp"
@@ -240,6 +241,7 @@ void bm64::config::init() {
     recomp::config::Config& graphics = recompui::config::create_graphics_tab();
     add_widescreen_option(graphics);
     bm64::stereo::add_graphics_options(graphics);
+    bm64::save_states::add_graphics_options(graphics);
 
     // Single-player ORs every connected pad into player 1, the same as
     // battle-tanx-recomp. Must be set before the Controls tab is built.
@@ -258,6 +260,7 @@ void bm64::config::init() {
         });
 
     create_cheats_tab();
+    recompui::config::create_mods_tab();
 
     recompui::config::finalize();
 

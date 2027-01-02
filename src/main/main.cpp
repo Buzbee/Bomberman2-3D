@@ -110,7 +110,7 @@ static void stub_update_gfx(void* gfx_data) {
     bm64::stereo::poll_hotkeys();
     // The prompts and progress of a GLideN64 texture pack being converted.
     bm64::texture_packs::update_unpacking();
-    // F5 and F7: save states.
+    // Save State and Load State.
     bm64::save_states::update();
 #endif
 }

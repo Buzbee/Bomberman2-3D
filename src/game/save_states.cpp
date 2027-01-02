@@ -1,4 +1,7 @@
-// Save states: F5 saves the game to savestates/quick.state beside the settings, F7 loads it back.
+// Save states: Save State writes the game to savestates/quick.state beside the settings, Load State loads it back.
+// They are bound in the Controls tab's Hotkeys section: F5 and F7 on the keyboard by default, and on a controller both
+// triggers save and both bumpers load. The two controller slots of an action make a two-button combo, pressed at the
+// same time or by holding the first button and then pressing the second (Graphics: the combo options).
 //
 // They work within one area. A recompiled game's threads, and this game's process coroutines, hold where they are in
 // the code on native stacks, which aren't saved. So a state is taken while every thread and process waits, and loads
@@ -15,6 +18,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -24,12 +28,13 @@
 #include <string>
 #include <vector>
 
-#include <SDL.h>
-
 #include "librecomp/game.hpp"
 #include "librecomp/save_states.hpp"
 #include "ultramodern/save_states.hpp"
 #include "ultramodern/ultramodern.hpp"
+#include "recompinput/input_state.h"
+#include "recompinput/profiles.h"
+#include "recompinput/recompinput.h"
 
 #include "notices.hpp"
 #include "save_state_host.hpp"
@@ -50,6 +55,96 @@ namespace {
     clock::time_point requested_at;
     std::vector<uint8_t> load_key, load_registers, load_state;
     std::string last_failure;
+
+    // How each action's controller combo is pressed.
+    enum class ComboStyle { Together, HoldFirst };
+    enum ActionIndex { action_save, action_load, action_count };
+    std::atomic<int> combo_styles[action_count] = {};
+
+    // How long apart two buttons can go down and still be at the same time, and how long the first is held before
+    // the second goes down in the other style (ms).
+    constexpr int64_t combo_window_ms = 150;
+
+    struct ActionState {
+        recompinput::GameInput input;
+        bool key_was_down = false;
+        bool single_was_down[2] = {};
+        bool down[2] = {};
+        int64_t down_at[2] = {};
+        bool both_was_down = false;
+    };
+
+    bool is_controller_field(const recompinput::InputField& field) {
+        return field.input_type == recompinput::InputType::ControllerDigital ||
+            field.input_type == recompinput::InputType::ControllerAnalog;
+    }
+
+    // Whether the action fires this frame: a key of its keyboard bindings going down, or its controller binding
+    // going down (a single button), or its combo (both slots) completed in the style set.
+    bool action_fires(ActionState& state, ComboStyle style, int64_t now_ms) {
+        bool fire = false;
+
+        const int keyboard_profile = recompinput::profiles::get_sp_keyboard_profile_index();
+        bool key_down = false;
+        if (keyboard_profile >= 0) {
+            for (size_t i = 0; i < recompinput::num_bindings_per_input; i++) {
+                const recompinput::InputField& field = recompinput::profiles::get_input_binding(keyboard_profile, state.input, i);
+                if (field.input_type == recompinput::InputType::Keyboard && recompinput::get_input_digital(0, field)) {
+                    key_down = true;
+                }
+            }
+        }
+        if (key_down && !state.key_was_down) {
+            fire = true;
+        }
+        state.key_was_down = key_down;
+
+        const int controller_profile = recompinput::profiles::get_sp_controller_profile_index();
+        recompinput::InputField fields[2];
+        bool bound[2] = {};
+        if (controller_profile >= 0) {
+            for (size_t i = 0; i < 2; i++) {
+                fields[i] = recompinput::profiles::get_input_binding(controller_profile, state.input, i);
+                bound[i] = is_controller_field(fields[i]);
+            }
+        }
+        bool pressed[2] = {};
+        for (size_t i = 0; i < 2; i++) {
+            pressed[i] = bound[i] && recompinput::get_input_digital(0, fields[i]);
+        }
+
+        if (bound[0] && bound[1]) {
+            // A combo. It's judged when both are down at last: the later button's press.
+            for (size_t i = 0; i < 2; i++) {
+                if (pressed[i] && !state.down[i]) {
+                    state.down_at[i] = now_ms;
+                }
+                state.down[i] = pressed[i];
+            }
+            const bool both = pressed[0] && pressed[1];
+            if (both && !state.both_was_down) {
+                const int64_t gap = state.down_at[1] - state.down_at[0];
+                const bool ok = (style == ComboStyle::Together) ? (gap <= combo_window_ms && gap >= -combo_window_ms) : (gap >= combo_window_ms);
+                if (ok) {
+                    fire = true;
+                }
+            }
+            state.both_was_down = both;
+            state.single_was_down[0] = state.single_was_down[1] = false;
+        }
+        else {
+            // One button, or none: either slot's press is the action.
+            for (size_t i = 0; i < 2; i++) {
+                if (pressed[i] && !state.single_was_down[i]) {
+                    fire = true;
+                }
+                state.single_was_down[i] = pressed[i];
+                state.down[i] = false;
+            }
+            state.both_was_down = false;
+        }
+        return fire;
+    }
 
     std::filesystem::path state_path() {
         return recomp::get_config_path() / "savestates" / "quick.state";
@@ -205,19 +300,21 @@ void bm64::save_states::init() {
 }
 
 void bm64::save_states::update() {
+    static ActionState save_action{ recompinput::GameInput::SAVE_STATE };
+    static ActionState load_action{ recompinput::GameInput::LOAD_STATE };
+    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now().time_since_epoch()).count();
+    // Read every frame, so a button held through a menu doesn't count as a new press after it.
+    const bool active = ultramodern::is_game_started() && !recompinput::game_input_disabled();
+    const bool save = action_fires(save_action, static_cast<ComboStyle>(combo_styles[action_save].load()), now_ms);
+    const bool load = action_fires(load_action, static_cast<ComboStyle>(combo_styles[action_load].load()), now_ms);
+
     if (ultramodern::is_game_started()) {
-        static bool save_was_down = false, load_was_down = false;
-        const Uint8* keys = SDL_GetKeyboardState(nullptr);
-        const bool save_down = keys[SDL_SCANCODE_F5] != 0;
-        const bool load_down = keys[SDL_SCANCODE_F7] != 0;
-        if (save_down && !save_was_down) {
+        if (active && save) {
             ask(Request::Save);
         }
-        if (load_down && !load_was_down) {
+        if (active && load) {
             ask(Request::Load);
         }
-        save_was_down = save_down;
-        load_was_down = load_down;
 
         std::lock_guard lock{ mutex };
         if (request != Request::None && clock::now() - requested_at > give_up_after) {
@@ -226,4 +323,38 @@ void bm64::save_states::update() {
         }
     }
     bm64::notices::update();
+}
+
+void bm64::save_states::add_graphics_options(recomp::config::Config& graphics) {
+    enum class Combo { Together, HoldFirst };
+    static const std::vector<recomp::config::ConfigOptionEnumOption> choices = {
+        { Combo::Together, "Together", "Together" },
+        { Combo::HoldFirst, "Hold First", "Hold First" },
+    };
+    struct ComboOption {
+        const char* key;
+        const char* name;
+        int action;
+    };
+    static const ComboOption options[] = {
+        { "save_state_combo", "Save State Combo", action_save },
+        { "load_state_combo", "Load State Combo", action_load },
+    };
+    for (const ComboOption& option : options) {
+        graphics.add_enum_option(
+            option.key,
+            option.name,
+            "How the controller combo is pressed, when both controller slots of the action are bound in the Controls "
+            "tab's Hotkeys section.<br/><b>Together:</b> both buttons go down at the same time. <b>Hold First:</b> hold "
+            "the first button, then press the second. One button alone just presses it.",
+            choices,
+            Combo::Together
+        );
+        const int action = option.action;
+        graphics.add_option_change_callback(option.key,
+            [action](recomp::config::ConfigValueVariant current, recomp::config::ConfigValueVariant,
+                     recomp::config::OptionChangeContext) {
+                combo_styles[action] = static_cast<int>(std::get<uint32_t>(current));
+            });
+    }
 }
