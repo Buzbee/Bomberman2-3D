@@ -28,7 +28,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  VERSION: dev-${{ github.run_number }}
+  # The commit the files are named for (a pull request's own head, not its merge commit).
+  COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   linux:
@@ -55,7 +56,7 @@ jobs:
         # The same ubuntu:22.04 build as a local release.sh run, so the
         # packages only need glibc 2.35.
         run: |
-          docker run --rm -e VERSION="$VERSION" -e OWNER="$(id -u):$(id -g)" \
+          docker run --rm -e VERSION="${COMMIT::7}" -e OWNER="$(id -u):$(id -g)" \
             -v "$PWD:/src" docker.io/library/ubuntu:22.04 \
             sh /src/.github/linux/release.sh --in-container
 
@@ -164,10 +165,11 @@ jobs:
             cp build/bm64u2_leia_sr.dll "$stage/"
             cp lib/rt64/src/contrib/dxc/bin/x64/dxcompiler.dll lib/rt64/src/contrib/dxc/bin/x64/dxil.dll "$stage/"
             cp lib/rt64/src/contrib/mupen64plus-win32-deps/SDL2-2.26.3/lib/x64/SDL2.dll "$stage/"
-            (cd stage && 7z a -tzip "../out/$APP-$VERSION-Windows-X64.zip" "$APP" > /dev/null)
+            # The files at the zip's root: extracting it makes the one folder.
+            (cd "$stage" && 7z a -tzip "$GITHUB_WORKSPACE/out/${APP}3D-windows-${COMMIT::7}.zip" . > /dev/null)
           else
             cp build/$APP "$stage/"
-            tar -C stage -czf "out/$APP-$VERSION-macOS-ARM64.tar.gz" "$APP"
+            tar -C stage -czf "out/${APP}3D-macos-arm64-${COMMIT::7}.tar.gz" "$APP"
           fi
 
       - name: Upload
@@ -199,9 +201,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd out
-          ls ./*Windows*.zip > /dev/null
-          sha256sum * > "SHA256SUMS-$VERSION.txt"
+          ls ./*-windows-*.zip > /dev/null
           # One release, replaced whole, so no older build's files stay on it.
           gh release delete rolling -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create rolling -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Rolling Release" --notes "Built from $GITHUB_SHA ($VERSION)." *
+            --title "Rolling Release" --notes "Built from $GITHUB_SHA (${GITHUB_SHA::7})." *

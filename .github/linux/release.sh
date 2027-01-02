@@ -32,8 +32,8 @@ fi
 APP=BM64U2Recompiled
 ARCH=$(uname -m)
 case "$ARCH" in
-    x86_64) LABEL=X64 ;;
-    aarch64) LABEL=ARM64 ;;
+    x86_64) LABEL=x64 ;;
+    aarch64) LABEL=arm64 ;;
     *) echo "unsupported architecture $ARCH" >&2; exit 1 ;;
 esac
 cd /src
@@ -93,7 +93,7 @@ mkdir -p "$stage/$APP"
 cp "$B/game/$APP" "$stage/$APP/"
 cp -r "$B/game/assets" "$stage/$APP/"
 cp recompcontrollerdb.txt COPYING README.md "$stage/$APP/"
-tar -C "$stage" -czf "$OUT/$APP-$VERSION-Linux-$LABEL.tar.gz" "$APP"
+tar -C "$stage" -czf "$OUT/${APP}3D-linux-$LABEL-$VERSION.tar.gz" "$APP"
 
 echo "::: AppImage"
 cd "$B/tools"
@@ -163,9 +163,9 @@ rm -f "$appdir"/usr/lib/libvulkan* "$appdir"/usr/lib/libGL* "$appdir"/usr/lib/li
 
 # Pack with appimagetool: linuxdeploy's --output appimage deploys again,
 # rewriting AppRun and bringing the removed libraries back.
-ARCH=$ARCH appimagetool-$ARCH.AppImage --no-appstream "$appdir" "$OUT/$APP-$VERSION-Linux-$LABEL.AppImage"
+ARCH=$ARCH appimagetool-$ARCH.AppImage --no-appstream "$appdir" "$OUT/${APP}3D-linux-$LABEL-$VERSION.AppImage"
 
 cd "$OUT"
-sha256sum "$APP-$VERSION-Linux-$LABEL.AppImage" "$APP-$VERSION-Linux-$LABEL.tar.gz" > "SHA256SUMS-$VERSION-Linux-$LABEL.txt"
+sha256sum "${APP}3D-linux-$LABEL-$VERSION.AppImage" "${APP}3D-linux-$LABEL-$VERSION.tar.gz" > "SHA256SUMS-linux-$LABEL-$VERSION.txt"
 [ -z "$OWNER" ] || chown -R "$OWNER" /src
 ls -la "$OUT"
